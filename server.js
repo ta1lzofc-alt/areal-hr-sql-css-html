@@ -40,6 +40,7 @@ app.get('/api/employees/:id', (req, res) => {
         });
     }
 });
+
 app.get('/api/employees', (req, res) => {
     try {
         const { search, department, position } = req.query;
@@ -57,29 +58,6 @@ app.get('/api/employees', (req, res) => {
 
         const params = [];
 
-        if (search) {
-            const normalizedSearch = search.toLocaleLowerCase('ru-RU');
-
-            const allEmployees = db.prepare(`
-                SELECT
-                    employees.*,
-                    departments.name AS department,
-                    positions.name AS position
-                FROM employees
-                JOIN departments ON employees.department_id = departments.id
-                JOIN positions ON employees.position_id = positions.id
-                ORDER BY employees.id DESC
-            `).all();
-
-            const filteredEmployees = allEmployees.filter(employee =>
-                employee.full_name
-                    .toLocaleLowerCase('ru-RU')
-                    .includes(normalizedSearch)
-            );
-
-            return res.json(filteredEmployees);
-        }
-
         if (department) {
             sql += ' AND employees.department_id = ?';
             params.push(department);
@@ -92,11 +70,25 @@ app.get('/api/employees', (req, res) => {
 
         sql += ' ORDER BY employees.id DESC';
 
-        const employees = db.prepare(sql).all(...params);
+        let employees = db.prepare(sql).all(...params);
+
+        if (search) {
+            const normalizedSearch = search.toLocaleLowerCase('ru-RU');
+
+            employees = employees.filter(employee =>
+                employee.full_name
+                    .toLocaleLowerCase('ru-RU')
+                    .includes(normalizedSearch)
+            );
+        }
 
         res.json(employees);
+
     } catch (error) {
-        res.status(500).json({ error: 'Ошибка получения сотрудников' });
+        console.error(error);
+        res.status(500).json({
+            error: 'Ошибка получения сотрудников'
+        });
     }
 });
 app.put('/api/employees/:id', (req, res) => {
@@ -230,63 +222,36 @@ app.post('/api/employees', (req, res) => {
         });
     }
 });
-app.post('/api/employees', (req, res) => {
-    try {
-        const {
-            full_name,
-            birth_date,
-            passport,
-            phone,
-            email,
-            address,
-            department_id,
-            position_id,
-            salary,
-            hire_date
-        } = req.body;
 
-        if (
-            !full_name || !birth_date || !passport ||
-            !phone || !address || !department_id ||
-            !position_id || !salary || !hire_date
-        ) {
-            return res.status(400).json({
-                error: 'Заполните все обязательные поля'
-            });
-        }
+app.put('/api/employees/:id/dismiss', (req, res) => {
+    const employee = db.prepare(
+        'SELECT * FROM employees WHERE id = ?'
+    ).get(req.params.id);
 
-        const result = db.prepare(`
-            INSERT INTO employees (
-                full_name, birth_date, passport, phone,
-                email, address, department_id,
-                position_id, salary, hire_date
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-            full_name,
-            birth_date,
-            passport,
-            phone,
-            email || null,
-            address,
-            department_id,
-            position_id,
-            salary,
-            hire_date
-        );
-
-        res.status(201).json({
-            message: 'Сотрудник успешно добавлен',
-            id: result.lastInsertRowid
-        });
-
-    } catch (error) {
-        console.error(error);
-        res.status(500).json({
-            error: 'Ошибка добавления сотрудника'
+    if (!employee) {
+        return res.status(404).json({
+            error: 'Сотрудник не найден'
         });
     }
+
+    if (employee.is_dismissed) {
+        return res.status(400).json({
+            error: 'Сотрудник уже уволен'
+        });
+    }
+
+    db.prepare(`
+        UPDATE employees
+        SET is_dismissed = 1,
+            dismissal_date = ?
+        WHERE id = ?
+    `).run(new Date().toISOString().slice(0, 10), req.params.id);
+
+    res.json({
+        message: 'Сотрудник уволен'
+    });
 });
+
 const PORT = 3000;
 app.listen(PORT, () => {
     console.log(`Сервер запущен: http://localhost:${PORT}`);

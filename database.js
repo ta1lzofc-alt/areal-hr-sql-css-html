@@ -23,7 +23,7 @@ db.exec(`
         position_id INTEGER NOT NULL,
         salary REAL NOT NULL,
         hire_date TEXT NOT NULL,
-        is_dismissed INTEGER DEFAULT 0,
+        is_dismissed INTEGER NOT NULL DEFAULT 0,
         dismissal_date TEXT,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
 
